@@ -41,7 +41,9 @@ logger = logging.getLogger("InterviewTrainer")
 app = Flask(__name__)
 
 # Flask Session & Directory Configurations
-app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY", "dev_secret_key_carbon_998877")
+app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY")
+if not app.config["SECRET_KEY"]:
+    raise RuntimeError("Set the FLASK_SECRET_KEY environment variable before starting the app.")
 UPLOAD_FOLDER = os.path.abspath(os.path.join(os.path.dirname(__file__), "uploads"))
 ALLOWED_EXTENSIONS = {"pdf", "txt", "docx"}
 SUPPORTED_COMPANIES = list(COMPANY_PROFILES.keys())
