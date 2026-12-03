@@ -99,17 +99,16 @@ def _safe_database_diagnostic(error: Exception) -> str:
     message = str(root)
     # Hide credentials if a driver or URL parser includes a connection URI in its error.
     message = re.sub(
-        r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@",
-        r"\\1[REDACTED]@",
+        r"(?i)(postgres(?:ql)?(?:\+[^:/@]+)?://)[^@\s]+@",
+        r"\1[REDACTED]@",
         message,
     )
     message = re.sub(
-        r"(?i)(password\\s*[=:]\\s*)[^,\\s;]+",
-        r"\\1[REDACTED]",
+        r"(?i)(password\s*[=:]\s*)[^,\s;]+",
+        r"\1[REDACTED]",
         message,
     )
     return f"{type(root).__name__}: {message[:700]}"
-
 
 if production_environment():
     validate_object_storage_configuration(require_storage=True)
