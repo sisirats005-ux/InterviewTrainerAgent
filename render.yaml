@@ -2,68 +2,49 @@ services:
   - type: web
     name: interview-trainer-agent
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: pip install --no-cache-dir -r requirements.txt
-    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --timeout 120 app:app
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120 app:app
     healthCheckPath: /health
-    disk:
-      name: interview-trainer-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
+      - key: APP_ENV
+        value: production
       - key: PYTHON_VERSION
         value: 3.11.11
       - key: DATA_DIR
-        value: /var/data
+        value: /tmp/interview-trainer
       - key: UPLOAD_DIR
-        value: /var/data/uploads
+        value: /tmp/interview-trainer/uploads
       - key: VECTOR_DB_DIR
-        value: /var/data/vector_db
+        value: /tmp/interview-trainer/vector_db
       - key: GRAPH_PATH
-        value: /var/data/vector_db/knowledge_graph.json
+        value: /tmp/interview-trainer/vector_db/knowledge_graph.json
       - key: MAX_RECORDING_BYTES
-        value: 52428800
+        value: 41943040
       - key: MAX_REQUEST_BYTES
-        value: 62914560
+        value: 44040192
       - key: SESSION_COOKIE_SECURE
         value: "true"
       - key: FLASK_SECRET_KEY
         generateValue: true
       - key: DATABASE_URL
-        fromDatabase:
-          name: interview-trainer-db
-          property: connectionString
+        sync: false
       - key: GRAPH_BACKEND
-        value: neo4j
+        value: local
       - key: WATSONX_APIKEY
         sync: false
       - key: WATSONX_PROJECT_ID
         sync: false
       - key: WATSONX_URL
         value: https://us-south.ml.cloud.ibm.com
-      - key: NEO4J_URI
+      - key: STORAGE_S3_ENDPOINT_URL
+        value: https://adpibjaafeodvtjommxu.storage.supabase.co/storage/v1/s3
+      - key: STORAGE_S3_REGION
+        value: ap-southeast-1
+      - key: STORAGE_S3_BUCKET
+        value: interview-trainer-private
+      - key: STORAGE_S3_ACCESS_KEY_ID
         sync: false
-      - key: NEO4J_USERNAME
+      - key: STORAGE_S3_SECRET_ACCESS_KEY
         sync: false
-      - key: NEO4J_PASSWORD
-        sync: false
-      - key: R2_ENDPOINT_URL
-        sync: false
-      - key: R2_ACCESS_KEY_ID
-        sync: false
-      - key: R2_SECRET_ACCESS_KEY
-        sync: false
-      - key: R2_BUCKET
-        sync: false
-      - key: R2_REGION
-        value: auto
-
-databases:
-  - name: interview-trainer-db
-    plan: basic-256mb
-    region: ohio
-    databaseName: interview_trainer
-    user: interview_trainer
-    postgresMajorVersion: "16"
-    ipAllowList: []

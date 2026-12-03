@@ -39,9 +39,20 @@ from aptitude import TOPICS, COMPANY_PATTERNS, make_test, score_test
 from storage import (init_db, create_user, get_user, get_user_by_email, save_aptitude_attempt,
     list_aptitude_attempts, create_video_interview, update_video_interview,
     get_video_interview, list_video_interviews, delete_video_recording as remove_video_recording,
-    delete_video_interview)
+    delete_video_interview, check_database_connection)
 from granite import generate_response
-from object_storage import configured as object_storage_configured, put as object_storage_put, get as object_storage_get, delete as object_storage_delete
+from object_storage import (
+    PersistentStorageError,
+    configured as object_storage_configured,
+    delete as object_storage_delete,
+    get as object_storage_get,
+    is_remote_uri as object_storage_is_remote_uri,
+    production_environment as production_environment,
+    put as object_storage_put,
+    uri_belongs_to_user as object_storage_uri_belongs_to_user,
+    uri_for_key as object_storage_uri_for_key,
+    validate_configuration as validate_object_storage_configuration,
+)
 
 # Configure Gunicorn-ready logging to app.log and stdout
 logging.basicConfig(
@@ -66,9 +77,9 @@ UPLOAD_FOLDER = os.path.abspath(os.getenv("UPLOAD_DIR", os.path.join(DATA_DIR, "
 ALLOWED_EXTENSIONS = {"pdf", "txt", "docx"}
 SUPPORTED_COMPANIES = list(COMPANY_PROFILES.keys())
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_REQUEST_BYTES", str(60 * 1024 * 1024)))
+app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_REQUEST_BYTES", str(42 * 1024 * 1024)))
 app.config["MAX_RESUME_BYTES"] = 4 * 1024 * 1024
-app.config["MAX_RECORDING_BYTES"] = int(os.getenv("MAX_RECORDING_BYTES", str(50 * 1024 * 1024)))
+app.config["MAX_RECORDING_BYTES"] = int(os.getenv("MAX_RECORDING_BYTES", str(40 * 1024 * 1024)))
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "true" if os.getenv("RENDER") else "false").lower() == "true"
@@ -76,12 +87,33 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=14)
 
 # Ensure runtime directories exist
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs("vector_db", exist_ok=True)
+os.makedirs(os.getenv("VECTOR_DB_DIR", "vector_db"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_FOLDER, "recordings"), exist_ok=True)
-try:
-    init_db()
-except Exception as e:
-    logger.warning("Persistent database unavailable; filesystem sessions remain active: %s", e)
+if production_environment():
+    validate_object_storage_configuration(require_storage=True)
+    try:
+        check_database_connection(require_postgres=True)
+    except Exception as exc:
+        raise RuntimeError(
+            "Production startup requires a reachable Supabase PostgreSQL database."
+        ) from exc
+else:
+    try:
+        init_db()
+    except Exception as e:
+        logger.warning("Local database unavailable during startup: %s", e)
+
+
+@app.errorhandler(PersistentStorageError)
+def handle_persistent_storage_error(error):
+    logger.error("Persistent private storage operation failed: %s", error, exc_info=True)
+    message = (
+        "Private persistent storage is unavailable. Your report, analytics, or recording "
+        "was not saved; please try again later."
+    )
+    if request.is_json or request.path.startswith("/api/") or request.path.startswith("/video-interview/recording"):
+        return jsonify({"error": message}), 503
+    return render_template("error.html", error_message=message), 503
 
 def _csrf_value() -> str:
     token = session.get("csrf_token")
@@ -172,6 +204,20 @@ def _user_dir(*parts: str) -> str:
     os.makedirs(os.path.dirname(path) if os.path.splitext(path)[1] else path, exist_ok=True)
     return path
 
+
+def _recording_path_owned_by_user(path: str, owner_id: str) -> bool:
+    if object_storage_is_remote_uri(path):
+        return object_storage_uri_belongs_to_user(path, "recordings", owner_id)
+    if production_environment() or not isinstance(path, str):
+        return False
+    try:
+        root = os.path.realpath(_user_dir("recordings"))
+        resolved = os.path.realpath(path)
+        return os.path.commonpath((root, resolved)) == root and resolved != root
+    except (OSError, ValueError):
+        return False
+
+
 # Build FAISS RAG index on startup (only in child worker process under Flask reloader)
 if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.debug:
     logger.info("Initializing FAISS knowledge base index checker on application startup...")
@@ -191,45 +237,90 @@ if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not app.debug:
 # ====================================================
 def save_session_data(report_id, data):
     """
-    Saves heavy data attributes directly to disk cache.
+    Persists private session/report JSON by account.
     """
     if not report_id:
         return
     safe_id = secure_filename(str(report_id))
     if not safe_id or safe_id != str(report_id):
+        raise ValueError("Invalid report identifier.")
+    owner_id = session.get("user_id")
+    if not owner_id:
+        raise PersistentStorageError("An authenticated account is required to save private reports.")
+    key = f"users/{secure_filename(str(owner_id))}/sessions/{safe_id}.json"
+    payload = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    if object_storage_configured():
+        object_storage_put(key, payload, "application/json")
         return
+    if production_environment():
+        raise PersistentStorageError(
+            "Private object storage is not configured; report data will not be written to ephemeral disk."
+        )
+
     file_path = _user_dir(f"session_{safe_id}.json")
     try:
         temp_path = file_path + ".tmp"
-        with open(temp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        with open(temp_path, "wb") as f:
+            f.write(payload)
         os.replace(temp_path, file_path)
     except Exception as e:
-        logger.error(f"Failed to save session data to disk: {e}")
+        logger.exception("Failed to save local session data.")
+        raise PersistentStorageError("Private session/report data could not be saved.") from e
 
 def load_session_data(report_id):
     """
-    Loads session details from local disk cache.
+    Loads private session/report JSON for the current account.
     """
     if not report_id:
         return {}
     safe_id = secure_filename(str(report_id))
     if not safe_id or safe_id != str(report_id):
-        return {}
-    file_path = _user_dir(f"session_{safe_id}.json")
-    if os.path.exists(file_path):
+        raise ValueError("Invalid report identifier.")
+    owner_id = session.get("user_id")
+    if not owner_id:
+        raise PersistentStorageError("An authenticated account is required to load private reports.")
+    key = f"users/{secure_filename(str(owner_id))}/sessions/{safe_id}.json"
+    if object_storage_configured():
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            logger.error(f"Failed to load session data from disk: {e}")
-    return {}
+            content, _ = object_storage_get(object_storage_uri_for_key(key))
+            result = json.loads(content.decode("utf-8"))
+            if not isinstance(result, dict):
+                raise ValueError("Stored report JSON must be an object.")
+            return result
+        except FileNotFoundError:
+            return {}
+        except PersistentStorageError:
+            raise
+        except Exception as exc:
+            logger.exception("Failed to load persistent session data.")
+            raise PersistentStorageError("Private session/report data could not be loaded.") from exc
+    if production_environment():
+        raise PersistentStorageError(
+            "Private object storage is not configured; report data cannot be loaded from ephemeral disk."
+        )
+
+    file_path = _user_dir(f"session_{safe_id}.json")
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            result = json.load(f)
+        if not isinstance(result, dict):
+            raise ValueError("Stored report JSON must be an object.")
+        return result
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:
+        logger.exception("Failed to load local session data.")
+        raise PersistentStorageError("Private session/report data could not be loaded.") from exc
 
 def cleanup_old_sessions():
     """
     Garbage collector that deletes cached files older than 2 hours.
     """
     try:
+        if object_storage_configured():
+            return
+        if production_environment():
+            raise PersistentStorageError("Private object storage is required for session cleanup.")
         now = time.time()
         user_root = os.path.dirname(_user_dir("placeholder"))
         for filename in os.listdir(user_root):
@@ -316,6 +407,7 @@ def home():
             flash("Resume files must be 4 MB or smaller.", "danger")
             return redirect(url_for("home"))
 
+        file_path = None
         try:
             # Save file securely
             file_path = _user_dir(f"resume_{uuid.uuid4().hex}.pdf")
@@ -386,6 +478,8 @@ def home():
                     category_scores=readiness_result["category_scores"],
                     owner_id=session["user_id"],
                 )
+            except PersistentStorageError:
+                raise
             except Exception as analytics_err:
                 logger.warning(f"Analytics recording failed (non-critical): {analytics_err}")
 
@@ -412,10 +506,6 @@ def home():
             session["current_company"] = company
             session["current_difficulty"] = difficulty
             
-            # Clean up upload
-            if os.path.exists(file_path):
-                os.remove(file_path)
-                
             return render_template(
                 "result.html",
                 report=report,
@@ -429,10 +519,18 @@ def home():
                 gap_result=gap_result,
                 readiness_result=readiness_result,
             )
+        except PersistentStorageError:
+            raise
         except Exception as ex:
             logger.error(f"Error serving interview generation route: {ex}", exc_info=True)
             flash(f"Generation failed: {ex}", "danger")
             return redirect(url_for("home"))
+        finally:
+            if file_path and os.path.exists(file_path):
+                try:
+                    os.remove(file_path)
+                except OSError:
+                    logger.exception("Could not remove temporary resume upload.")
 
     return render_template(
         "index.html",
@@ -484,6 +582,8 @@ def jd_match():
             flash("Job Description must be a valid PDF, DOCX, or TXT file.", "danger")
             return redirect(url_for("jd_match"))
             
+        res_path = None
+        jd_path = None
         try:
             # Save files
             res_path = _user_dir(f"resume_{uuid.uuid4().hex}.pdf")
@@ -510,16 +610,20 @@ def jd_match():
             logger.info("Calling IBM Granite for Job Description Match report...")
             match_report = generate_jd_match(resume_text, jd_text)
             
-            # Cleanup files
-            for path in [res_path, jd_path]:
-                if os.path.exists(path):
-                    os.remove(path)
-                    
             return render_template("jd_match_result.html", report=match_report, filename=res_filename)
+        except PersistentStorageError:
+            raise
         except Exception as e:
             logger.error(f"Error matching resume against JD: {e}", exc_info=True)
             flash(f"Matcher evaluation failed: {e}", "danger")
             return redirect(url_for("jd_match"))
+        finally:
+            for path in (res_path, jd_path):
+                if path and os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        logger.exception("Could not remove temporary job-matcher upload.")
             
     return redirect(url_for("career_analysis"))
 
@@ -718,6 +822,8 @@ def mock_results():
             category_scores=readiness_result.get("category_scores", {}),
             owner_id=session["user_id"],
         )
+    except PersistentStorageError:
+        raise
     except Exception as e:
         logger.warning(f"Analytics update after mock failed (non-critical): {e}")
     
@@ -1074,6 +1180,8 @@ def career_analysis():
                 category_scores=readiness_result["category_scores"],
                 owner_id=session["user_id"],
             )
+        except PersistentStorageError:
+            raise
         except Exception as exc:
             logger.warning("Career analysis analytics recording failed: %s", exc)
         return render_template(
@@ -1087,6 +1195,8 @@ def career_analysis():
             job_role=job_role, experience_level=experience_level,
             existing_candidate=candidate,
         )
+    except PersistentStorageError:
+        raise
     except Exception as exc:
         logger.error("Career and resume analysis failed: %s", exc, exc_info=True)
         flash("Career analysis failed. Check the uploaded files and try again.", "danger")
@@ -1094,7 +1204,10 @@ def career_analysis():
     finally:
         for path in (resume_path, jd_path):
             if path and os.path.exists(path):
-                os.remove(path)
+                try:
+                    os.remove(path)
+                except OSError:
+                    logger.exception("Could not remove temporary career-analysis upload.")
 
 
 # ====================================================
@@ -1458,7 +1571,10 @@ def video_interview():
                 candidate = parse_resume(resume_path)
             finally:
                 if os.path.exists(resume_path):
-                    os.remove(resume_path)
+                    try:
+                        os.remove(resume_path)
+                    except OSError:
+                        logger.exception("Could not remove temporary video-interview resume.")
         _create_video_interview(setup, candidate)
         session["current_job_role"] = setup["role"]
         session["current_experience_level"] = setup["experience"]
@@ -1631,6 +1747,10 @@ def upload_video_recording():
         if object_storage_configured():
             path = object_storage_put(f"recordings/{session['user_id']}/{safe_name}", data, mime)
         else:
+            if production_environment():
+                raise PersistentStorageError(
+                    "Private object storage is not configured; video recordings cannot be saved to ephemeral disk."
+                )
             path = _user_dir("recordings", safe_name)
             with open(path, "wb") as fh:
                 fh.write(data)
@@ -1644,7 +1764,7 @@ def upload_video_recording():
             if not update_video_interview(session["user_id"], video_id, state=state):
                 object_storage_delete(path)
                 return jsonify({"error": "interview not found"}), 404
-            if old_path and old_path != path:
+            if old_path and old_path != path and _recording_path_owned_by_user(old_path, session["user_id"]):
                 object_storage_delete(old_path)
         else:
             row = get_video_interview(session["user_id"], video_id)
@@ -1652,9 +1772,11 @@ def upload_video_recording():
             if not update_video_interview(session["user_id"], video_id, recording_path=path):
                 object_storage_delete(path)
                 return jsonify({"error": "interview not found"}), 404
-            if old_path and old_path != path:
+            if old_path and old_path != path and _recording_path_owned_by_user(old_path, session["user_id"]):
                 object_storage_delete(old_path)
         return jsonify({"ok": True, "recording_id": safe_name})
+    except PersistentStorageError:
+        raise
     except Exception as exc:
         logger.exception("Recording storage failed")
         return jsonify({"error": "recording could not be stored"}), 500
@@ -1664,10 +1786,12 @@ def upload_video_recording():
 def play_video_recording(video_id):
     row = get_video_interview(session["user_id"], video_id)
     if not row or not row.recording_path: return ("Not found", 404)
-    if row.recording_path.startswith("r2:"):
+    if not _recording_path_owned_by_user(row.recording_path, session["user_id"]):
+        return ("Not found", 404)
+    if object_storage_is_remote_uri(row.recording_path):
         content, mime = object_storage_get(row.recording_path)
         return send_file(BytesIO(content), mimetype=mime, as_attachment=False,
-                         download_name=os.path.basename(row.recording_path[3:]))
+                         download_name=os.path.basename(row.recording_path.split(":", 1)[1]))
     allowed_root = os.path.realpath(_user_dir("recordings"))
     path = os.path.realpath(row.recording_path)
     if os.path.commonpath((allowed_root, path)) != allowed_root or not os.path.isfile(path):
@@ -1685,10 +1809,12 @@ def play_video_answer_recording(video_id, turn_id):
     path = (state or {}).get("recordings", {}).get(turn_id)
     if not path:
         return ("Not found", 404)
-    if path.startswith("r2:"):
+    if not _recording_path_owned_by_user(path, session["user_id"]):
+        return ("Not found", 404)
+    if object_storage_is_remote_uri(path):
         content, mime = object_storage_get(path)
         return send_file(BytesIO(content), mimetype=mime, as_attachment=False,
-                         download_name=os.path.basename(path[3:]))
+                         download_name=os.path.basename(path.split(":", 1)[1]))
     allowed_root = os.path.realpath(_user_dir("recordings"))
     safe_path = os.path.realpath(path)
     if os.path.commonpath((allowed_root, safe_path)) != allowed_root or not os.path.isfile(safe_path):
@@ -1712,7 +1838,8 @@ def delete_video_recording():
             item.pop("recording_path", None)
         update_video_interview(session["user_id"], video_id, state=state)
     for recording_path in paths:
-        object_storage_delete(recording_path)
+        if _recording_path_owned_by_user(recording_path, session["user_id"]):
+            object_storage_delete(recording_path)
     return jsonify({"ok": bool(paths)}), (200 if paths else 404)
 
 
@@ -1724,7 +1851,8 @@ def delete_video_interview_route(video_id):
     if path:
         paths.add(path)
     for recording_path in paths:
-        object_storage_delete(recording_path)
+        if _recording_path_owned_by_user(recording_path, session["user_id"]):
+            object_storage_delete(recording_path)
     if session.get("video_id") == video_id:
         session.pop("video_id", None)
         session.pop("video_db_id", None)

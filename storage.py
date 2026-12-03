@@ -65,6 +65,17 @@ def init_db() -> None:
     _initialized = True
 
 
+def check_database_connection(require_postgres: bool = False) -> None:
+    if require_postgres and not DATABASE_URL.startswith(("postgresql://", "postgresql+")):
+        raise RuntimeError("Production DATABASE_URL must point to PostgreSQL.")
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        init_db()
+    except Exception as exc:
+        raise RuntimeError("Database connection or schema initialization failed.") from exc
+
+
 def create_user(user_id: str, email: str, password_hash: str) -> User:
     init_db()
     with SessionLocal() as db:

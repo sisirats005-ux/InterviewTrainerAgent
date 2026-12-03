@@ -2,13 +2,30 @@
 from __future__ import annotations
 import json, logging, os, re, time
 from typing import Any
+from object_storage import (
+    PersistentStorageError,
+    configured as object_storage_configured,
+    get as object_storage_get,
+    production_environment,
+    put as object_storage_put,
+    uri_for_key,
+)
 logger = logging.getLogger("InterviewTrainer.Analytics")
 
 
-def _path(owner_id: str) -> str:
-    safe = re.sub(r"[^a-zA-Z0-9_-]", "", str(owner_id or ""))
-    if not safe:
+def _owner_id(owner_id: str) -> str:
+    owner = str(owner_id or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", owner):
         raise ValueError("A valid owner is required for analytics")
+    return owner
+
+
+def _object_key(owner_id: str) -> str:
+    return f"users/{_owner_id(owner_id)}/analytics.json"
+
+
+def _path(owner_id: str) -> str:
+    safe = _owner_id(owner_id)
     root = os.path.abspath(os.getenv("UPLOAD_DIR", os.path.join(os.path.dirname(__file__), "uploads")))
     path = os.path.abspath(os.path.join(root, "users", safe, "analytics.json"))
     if os.path.commonpath((os.path.join(root, "users"), path)) != os.path.join(root, "users"):
@@ -17,6 +34,25 @@ def _path(owner_id: str) -> str:
 
 
 def _load(owner_id: str) -> dict[str, Any]:
+    key = _object_key(owner_id)
+    if object_storage_configured():
+        try:
+            data, _ = object_storage_get(uri_for_key(key))
+            return json.loads(data.decode("utf-8"))
+        except FileNotFoundError:
+            return {"sessions": [], "summary": {}}
+        except PersistentStorageError:
+            logger.exception("Could not load persistent analytics data.")
+            raise
+        except Exception as exc:
+            logger.exception("Could not parse persistent analytics data.")
+            raise PersistentStorageError("Persistent analytics data could not be loaded.") from exc
+
+    if production_environment():
+        raise PersistentStorageError(
+            "Private object storage is not configured; analytics will not use ephemeral disk."
+        )
+
     path = _path(owner_id)
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -24,20 +60,39 @@ def _load(owner_id: str) -> dict[str, Any]:
     except FileNotFoundError:
         return {"sessions": [], "summary": {}}
     except Exception as exc:
-        logger.warning("Failed to load analytics for account: %s", exc)
-        return {"sessions": [], "summary": {}}
+        logger.exception("Failed to load local analytics data.")
+        raise PersistentStorageError("Analytics data could not be loaded.") from exc
 
 
 def _save(owner_id: str, store: dict[str, Any]) -> None:
+    key = _object_key(owner_id)
+    payload = json.dumps(store, indent=2, ensure_ascii=False).encode("utf-8")
+    if object_storage_configured():
+        try:
+            object_storage_put(key, payload, "application/json")
+            return
+        except PersistentStorageError:
+            logger.exception("Could not save persistent analytics data.")
+            raise
+        except Exception as exc:
+            logger.exception("Could not save persistent analytics data.")
+            raise PersistentStorageError("Persistent analytics data could not be saved.") from exc
+
+    if production_environment():
+        raise PersistentStorageError(
+            "Private object storage is not configured; analytics will not use ephemeral disk."
+        )
+
     path = _path(owner_id)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         temp = path + ".tmp"
         with open(temp, "w", encoding="utf-8") as f:
-            json.dump(store, f, indent=2, ensure_ascii=False)
+            f.write(payload.decode("utf-8"))
         os.replace(temp, path)
     except Exception as exc:
-        logger.warning("Failed to save analytics: %s", exc)
+        logger.exception("Failed to save local analytics data.")
+        raise PersistentStorageError("Analytics data could not be saved.") from exc
 
 
 def record_session(session_id: str, candidate_name: str, job_role: str, company: str,
