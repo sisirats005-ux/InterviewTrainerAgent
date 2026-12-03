@@ -89,14 +89,39 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=14)
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(os.getenv("VECTOR_DB_DIR", "vector_db"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_FOLDER, "recordings"), exist_ok=True)
+def _safe_database_diagnostic(error: Exception) -> str:
+    """Return the underlying database error without exposing connection secrets."""
+    root = error
+    seen = set()
+    while getattr(root, "__cause__", None) is not None and id(root) not in seen:
+        seen.add(id(root))
+        root = root.__cause__
+    message = str(root)
+    # Hide credentials if a driver or URL parser includes a connection URI in its error.
+    message = re.sub(
+        r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@",
+        r"\\1[REDACTED]@",
+        message,
+    )
+    message = re.sub(
+        r"(?i)(password\\s*[=:]\\s*)[^,\\s;]+",
+        r"\\1[REDACTED]",
+        message,
+    )
+    return f"{type(root).__name__}: {message[:700]}"
+
+
 if production_environment():
     validate_object_storage_configuration(require_storage=True)
     try:
         check_database_connection(require_postgres=True)
     except Exception as exc:
+        diagnostic = _safe_database_diagnostic(exc)
+        logger.error("Supabase PostgreSQL startup check failed: %s", diagnostic)
         raise RuntimeError(
-            "Production startup requires a reachable Supabase PostgreSQL database."
-        ) from exc
+            "Production startup requires a reachable Supabase PostgreSQL database. "
+            f"Database diagnostic: {diagnostic}"
+        ) from None
 else:
     try:
         init_db()
