@@ -1,15 +1,69 @@
 services:
   - type: web
     name: interview-trainer-agent
-    env: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --bind 0.0.0.0:5000 --timeout 120 app:app
+    runtime: python
+    plan: starter
+    region: ohio
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --timeout 120 app:app
+    healthCheckPath: /health
+    disk:
+      name: interview-trainer-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DATA_DIR
+        value: /var/data
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: VECTOR_DB_DIR
+        value: /var/data/vector_db
+      - key: GRAPH_PATH
+        value: /var/data/vector_db/knowledge_graph.json
+      - key: MAX_RECORDING_BYTES
+        value: 52428800
+      - key: MAX_REQUEST_BYTES
+        value: 62914560
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: interview-trainer-db
+          property: connectionString
+      - key: GRAPH_BACKEND
+        value: neo4j
       - key: WATSONX_APIKEY
         sync: false
       - key: WATSONX_PROJECT_ID
         sync: false
       - key: WATSONX_URL
         value: https://us-south.ml.cloud.ibm.com
-      - key: FLASK_SECRET_KEY
-        generateValue: true
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USERNAME
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_REGION
+        value: auto
+
+databases:
+  - name: interview-trainer-db
+    plan: basic-256mb
+    region: ohio
+    databaseName: interview_trainer
+    user: interview_trainer
+    postgresMajorVersion: "16"
+    ipAllowList: []

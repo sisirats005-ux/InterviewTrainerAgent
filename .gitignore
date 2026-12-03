@@ -9,10 +9,18 @@ venv/
 .env
 
 # Uploads
+uploads/
 uploads/cache/
 uploads/*.pdf
 uploads/*.json
 uploads/*.png
+uploads/recordings/
+vector_db/*.faiss
+vector_db/*.pkl
+vector_db/*.json
+*.db
+*.sqlite
+*.sqlite3
 
 # Logs
 *.log

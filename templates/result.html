@@ -80,7 +80,7 @@
                     style="width: {% if ats_result %}{{ ats_result.ats_score }}{% else %}0{% endif %}%;"></div>
             </div>
             {% if ats_result %}
-            <a href="{{ url_for('ats_score') }}" class="text-[10px] font-bold text-indigo-500 hover:underline">Full Report →</a>
+            <a href="{{ url_for('career_analysis') }}" class="text-[10px] font-bold text-indigo-500 hover:underline">Career analysis →</a>
             {% endif %}
         </div>
 
@@ -101,16 +101,16 @@
             {% endif %}
         </div>
 
-        <!-- Learning plan CTA -->
+        <!-- Next steps -->
         <div class="space-y-2 flex flex-col justify-center">
             <h5 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Next Step</h5>
-            <a href="{{ url_for('learning_plan') }}" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-all">
-                <i data-lucide="map" class="h-3.5 w-3.5"></i>
-                Learning Plan
+            <a href="{{ url_for('video_interview') }}" class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 transition-all">
+                <i data-lucide="video" class="h-3.5 w-3.5"></i>
+                AI Interview Coach
             </a>
-            <a href="{{ url_for('ats_score') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition-all">
+            <a href="{{ url_for('career_analysis') }}" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition-all">
                 <i data-lucide="scan-text" class="h-3.5 w-3.5"></i>
-                ATS Details
+                Career analysis
             </a>
         </div>
     </div>
@@ -235,20 +235,16 @@
                 </div>
                 {% endif %}
 
-                <!-- Mock Session call to action banner -->
+                <!-- Voice interview call to action -->
                 <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-6 dark:border-slate-800 dark:bg-slate-900/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
                     <div class="space-y-1">
                         <h5 class="font-heading text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <i data-lucide="play" class="h-5 w-5 text-emerald-500"></i>
-                            Simulate Your Interview
+                            <i data-lucide="video" class="h-5 w-5 text-rose-500"></i>
+                            AI Interview Coach
                         </h5>
-                        <p class="text-sm text-slate-400">Launch a conversational simulated interview round evaluated dynamically by IBM Granite.</p>
+                        <p class="text-sm text-slate-500">Continue to the spoken interview room.</p>
                     </div>
-                    <form action="{{ url_for('mock_start') }}" method="POST" class="w-full sm:w-auto flex-shrink-0">
-                        <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-5 py-3 text-base font-bold text-white shadow-sm hover:bg-slate-850 dark:bg-emerald-500 dark:hover:bg-emerald-600 transition-all">
-                            <span>Launch Simulator</span>
-                        </button>
-                    </form>
+                    <a href="{{ url_for('video_interview') }}" class="w-full sm:w-auto inline-flex items-center justify-center rounded-lg bg-rose-600 px-5 py-3 text-sm font-bold text-white">Open interview room</a>
                 </div>
             </div>
             

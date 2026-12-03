@@ -90,22 +90,32 @@ class TestInterviewTrainerSuite(unittest.TestCase):
 
     def test_flask_routing(self):
         """
-        Test Flask web application routes.
+        Test Flask routing with authenticated access and enforced CSRF.
         """
-        # Create a testing client
+        import re
         app.config["TESTING"] = True
-        app.config["WTF_CSRF_ENABLED"] = False
         client = app.test_client()
-        
-        # Test main index
+        # Private pages must not be accessible anonymously.
         response = client.get("/")
+        self.assertEqual(response.status_code, 302)
+        response = client.get("/register")
+        token = re.search(rb'name="csrf_token" value="([^"]+)"', response.data).group(1).decode()
+        denied = client.post("/register", data={"email": "routing@example.test", "password": "long-enough-password"})
+        self.assertEqual(denied.status_code, 400)
+        created = client.post("/register", data={"csrf_token": token, "email": "routing@example.test", "password": "long-enough-password"})
+        self.assertEqual(created.status_code, 302)
+        # Test main index and JD match landing while signed in.
+        response = client.get("/", follow_redirects=True)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Interview Trainer Agent", response.data)
         
-        # Test JD match landing
+        # Legacy JD-match navigation now lands on the combined analysis page.
         response_jd = client.get("/jd_match")
-        self.assertEqual(response_jd.status_code, 200)
-        self.assertIn(b"Job Description Matcher", response_jd.data)
+        self.assertEqual(response_jd.status_code, 302)
+        self.assertIn("/career-analysis", response_jd.headers["Location"])
+        response_career = client.get(response_jd.headers["Location"])
+        self.assertEqual(response_career.status_code, 200)
+        self.assertIn(b"Career & Resume Analysis", response_career.data)
 
 if __name__ == "__main__":
     unittest.main()

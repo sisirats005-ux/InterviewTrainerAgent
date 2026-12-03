@@ -35,7 +35,7 @@
             <p class="text-sm text-slate-500 dark:text-slate-400">Questions are tailored to <strong>{{ company }}</strong>'s values and interview style, covering all 7 behavioural competency areas.</p>
         </div>
 
-        <form action="{{ url_for('behavioural_interview') }}" method="POST">
+        <form action="{{ url_for('behavioural_interview') }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="generate">
             <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-3 text-base font-bold text-white hover:bg-indigo-700 transition-all shadow-sm disabled:opacity-50"
                 {% if not watsonx_configured %}disabled{% endif %}>
@@ -120,7 +120,7 @@
                 <i data-lucide="list" class="h-5 w-5 text-indigo-500"></i>
                 {{ company }} Behavioural Questions
             </h5>
-            <form action="{{ url_for('behavioural_interview') }}" method="POST" class="inline">
+            <form action="{{ url_for('behavioural_interview') }}" method="POST" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="generate">
                 <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
                     <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>Regenerate
@@ -140,7 +140,7 @@
                 </span>
             </summary>
             <div class="border-t border-slate-100 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/10 p-5">
-                <form action="{{ url_for('behavioural_interview') }}" method="POST" class="space-y-4">
+                <form action="{{ url_for('behavioural_interview') }}" method="POST" class="space-y-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="evaluate">
                     <input type="hidden" name="competency" value="{{ item.competency }}">
                     <input type="hidden" name="question" value="{{ item.question }}">

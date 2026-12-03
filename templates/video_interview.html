@@ -1,0 +1,533 @@
+{% extends "base.html" %}
+{% block title %}Real-Time Video Interview{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-8">
+  <div class="border-b border-slate-100 pb-5 dark:border-slate-900">
+    <span class="text-xs font-bold uppercase tracking-wider text-rose-500">Practice mode</span>
+    <h1 class="mt-2 font-heading text-3xl font-extrabold text-slate-900 dark:text-white">AI Interview Coach</h1>
+    <p class="mt-2 text-sm text-slate-500">Have a spoken conversation with an AI interviewer. Your answers are evaluated from their transcript, never from facial expressions.</p>
+    <a href="{{ url_for('video_history') }}" class="mt-3 inline-block text-sm font-bold text-rose-600">View saved interview history</a>
+  </div>
+
+  {% if not state %}
+  <form method="post" class="grid gap-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950 sm:grid-cols-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="setup">
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Role<input name="role" required value="Software Engineer" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Company<input name="company" value="Practice" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Experience<select name="experience" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"><option>Entry Level</option><option>Junior</option><option>Mid-Level</option><option>Senior</option></select></label>
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Interview type<select name="interview_type" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"><option>Mixed</option><option>HR</option><option>Technical</option><option>Behavioural</option></select></label>
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Difficulty<select name="difficulty" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>
+    <label class="text-sm font-bold text-slate-600 dark:text-slate-300">Duration (minutes)<input type="number" min="5" max="90" name="duration" value="15" class="mt-2 w-full rounded-lg border px-3 py-2 dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+    <button class="sm:col-span-2 rounded-lg bg-rose-600 px-5 py-3 text-sm font-bold text-white">Set up voice interview</button>
+  </form>
+  {% else %}
+  <main id="voice-interview"
+        data-turn-url="{{ url_for('video_interview_turn') }}"
+        data-upload-url="{{ url_for('upload_video_recording') }}"
+        data-report-url="{{ url_for('video_report', video_id=session.get('video_id')) }}"
+        data-csrf="{{ csrf_token() }}"
+        data-role="{{ state.setup.role }}"
+        data-company="{{ state.setup.company }}"
+        data-question="{{ question }}"
+        data-index="{{ state.index }}"
+        data-total="{{ state.questions|length }}">
+    <div class="grid gap-6 lg:grid-cols-2">
+      <section class="space-y-4">
+        <div class="overflow-hidden rounded-xl bg-slate-950">
+          <video id="preview" autoplay muted playsinline class="aspect-video w-full object-cover"></video>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="start-interview" type="button" class="rounded-lg bg-rose-600 px-4 py-2.5 text-sm font-bold text-white">Connect camera & start interview</button>
+          <button id="pause-interview" type="button" disabled class="rounded-lg border px-4 py-2.5 text-sm font-bold disabled:opacity-40">Pause</button>
+          <button id="replay-question" type="button" disabled class="rounded-lg border px-4 py-2.5 text-sm font-bold disabled:opacity-40">Replay question</button>
+          <button id="end-interview" type="button" disabled class="rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-bold text-rose-600 disabled:opacity-40">End interview</button>
+        </div>
+        <p id="interview-status" role="status" aria-live="polite" class="rounded-lg bg-slate-100 p-3 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-300">Your camera and microphone will be requested once when you start. The preview stays active throughout the interview.</p>
+        <label class="flex items-start gap-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <input id="recording-consent" type="checkbox" class="mt-0.5">
+          <span>I explicitly consent to private recording and storage of a separate video clip for each answer. Clips can be deleted from the interview report/history. Leave unchecked for a voice-only interview.</span>
+        </label>
+        <p class="rounded-lg border border-amber-100 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">Recording is off unless you opt in above. Your camera and microphone permissions are retained for this session; recordings are uploaded only after you submit an answer. Evaluation uses transcript content, not video appearance.</p>
+        <details id="interview-settings" class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950">
+          <summary class="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">Personalize this interview</summary>
+          <form method="post" action="{{ url_for('video_interview') }}" enctype="multipart/form-data" class="mt-4 grid gap-3 sm:grid-cols-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="setup">
+            <label class="text-xs font-bold text-slate-500">Target role<input name="role" required value="{{ state.setup.role }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+            <label class="text-xs font-bold text-slate-500">Experience level<select name="experience" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white">
+              <option value="Entry Level / Fresher" {% if state.setup.experience in ['Entry Level', 'Entry Level / Fresher'] %}selected{% endif %}>Entry Level / Fresher</option>
+              <option value="Junior (1-2 years)" {% if 'Junior' in state.setup.experience %}selected{% endif %}>Junior (1-2 years)</option>
+              <option value="Mid-Level (3-5 years)" {% if 'Mid-Level' in state.setup.experience %}selected{% endif %}>Mid-Level (3-5 years)</option>
+              <option value="Senior (5+ years)" {% if 'Senior' in state.setup.experience %}selected{% endif %}>Senior (5+ years)</option>
+            </select></label>
+            <label class="text-xs font-bold text-slate-500">Company<input name="company" value="{{ state.setup.company }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+            <label class="text-xs font-bold text-slate-500">Interview focus<select name="interview_type" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white">{% for choice in ['Mixed', 'HR', 'Technical', 'Behavioural'] %}<option {% if state.setup.interview_type == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select></label>
+            <label class="text-xs font-bold text-slate-500">Difficulty<select name="difficulty" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white">{% for choice in ['Easy', 'Medium', 'Hard'] %}<option {% if state.setup.difficulty == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select></label>
+            <label class="text-xs font-bold text-slate-500">Duration (minutes)<input name="duration" type="number" min="5" max="90" value="{{ state.setup.duration }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white"></label>
+            <label class="text-xs font-bold text-slate-500 sm:col-span-2">Resume PDF (optional; overrides your analyzed resume)<input name="resume" type="file" accept="application/pdf,.pdf" class="mt-2 block w-full text-sm font-normal"></label>
+            <p class="text-xs font-normal text-slate-500 sm:col-span-2">Question personalization source: {{ state.personalization_source|default('role and experience') }}. Applying settings starts a new saved interview.</p>
+            <button class="sm:col-span-2 rounded-lg border px-4 py-2 text-sm font-bold text-slate-700 dark:border-slate-800 dark:text-slate-200">Apply settings & create new interview</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="space-y-5">
+        <div class="flex items-center gap-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 dark:border-indigo-900/30 dark:bg-indigo-950/20">
+          <div id="ai-avatar" data-phase="ready" class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-indigo-200 bg-gradient-to-br from-indigo-500 to-rose-500 text-white shadow-lg transition-all dark:border-indigo-700">
+            <i data-lucide="bot" class="h-8 w-8"></i>
+          </div>
+          <div><p class="font-heading text-sm font-extrabold text-slate-900 dark:text-white">AI Interviewer</p><p class="mt-1 text-xs text-slate-600 dark:text-slate-300">{% if watsonx_configured %}IBM Granite 4 configured; local fallback is used if unavailable{% else %}Local evaluation fallback · connect watsonx.ai for IBM Granite 4{% endif %}</p><p id="avatar-state" class="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-300">Ready to begin</p></div>
+          <div id="avatar-wave" class="ml-auto hidden items-end gap-1" aria-hidden="true"><span class="h-3 w-1 animate-pulse rounded bg-indigo-500"></span><span class="h-5 w-1 animate-pulse rounded bg-indigo-500 [animation-delay:120ms]"></span><span class="h-4 w-1 animate-pulse rounded bg-indigo-500 [animation-delay:240ms]"></span></div>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-950">
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Question <span id="question-number">{{ state.index + 1 }}</span> of {{ state.questions|length }}</p>
+            <span id="phase" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-300">Ready</span>
+          </div>
+          <h2 id="question" class="mt-3 text-xl font-bold leading-relaxed text-slate-900 dark:text-white">{{ question }}</h2>
+          <p id="question-context" class="mt-3 text-xs text-slate-500">The interviewer will ask aloud, listen to your answer, then respond before moving on.</p>
+        </div>
+        <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950">
+          <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Your answer transcript</p>
+          <p id="transcript-preview" aria-live="polite" class="min-h-20 whitespace-pre-wrap rounded-lg bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 dark:bg-slate-900 dark:text-slate-200">Your spoken words will appear here.</p>
+          <button id="toggle-text-answer" type="button" class="text-sm font-bold text-indigo-600">Use or edit a typed answer instead</button>
+          <textarea id="text-answer" rows="5" class="hidden w-full rounded-lg border border-slate-200 bg-white p-3 text-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white" placeholder="Type your answer if speech recognition is unavailable, or edit the transcript."></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button id="submit-answer" type="button" disabled class="flex-1 rounded-lg bg-rose-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">Submit answer</button>
+          </div>
+          <p id="transcription-help" class="text-xs text-slate-500">Speech recognition starts automatically after the interviewer finishes speaking. You can edit the transcript before submitting.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if state %}
+<script>
+(() => {
+  const root = document.getElementById('voice-interview');
+  const preview = document.getElementById('preview');
+  const startButton = document.getElementById('start-interview');
+  const pauseButton = document.getElementById('pause-interview');
+  const replayButton = document.getElementById('replay-question');
+  const endButton = document.getElementById('end-interview');
+  const submitButton = document.getElementById('submit-answer');
+  const consent = document.getElementById('recording-consent');
+  const status = document.getElementById('interview-status');
+  const phaseBadge = document.getElementById('phase');
+  const avatar = document.getElementById('ai-avatar');
+  const avatarState = document.getElementById('avatar-state');
+  const avatarWave = document.getElementById('avatar-wave');
+  const questionElement = document.getElementById('question');
+  const questionNumber = document.getElementById('question-number');
+  const transcriptPreview = document.getElementById('transcript-preview');
+  const textAnswer = document.getElementById('text-answer');
+  const toggleTextAnswer = document.getElementById('toggle-text-answer');
+  const transcriptionHelp = document.getElementById('transcription-help');
+  const csrf = root.dataset.csrf;
+  let stream = null;
+  let recognition = null;
+  let recorder = null;
+  let chunks = [];
+  let pendingBlob = null;
+  let pendingTurnId = null;
+  let transcript = '';
+  let interim = '';
+  let listening = false;
+  let paused = false;
+  let started = false;
+  let busy = false;
+  let ttsUnavailable = false;
+  let phase = 'ready';
+  let typedMode = false;
+  let question = root.dataset.question;
+  let questionIndex = Number(root.dataset.index);
+  const totalQuestions = Number(root.dataset.total);
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function setPhase(nextPhase, message) {
+    phase = nextPhase;
+    const labels = {ready: 'Ready', speaking: 'AI speaking', listening: 'Listening', processing: 'Processing', paused: 'Paused', error: 'Attention'};
+    phaseBadge.textContent = labels[nextPhase] || 'Ready';
+    phaseBadge.className = 'rounded-full px-3 py-1 text-xs font-bold ' +
+      (nextPhase === 'speaking' ? 'bg-indigo-100 text-indigo-700' :
+       nextPhase === 'listening' ? 'bg-emerald-100 text-emerald-700' :
+       nextPhase === 'processing' ? 'bg-amber-100 text-amber-700' :
+       nextPhase === 'error' ? 'bg-rose-100 text-rose-700' :
+       'bg-slate-100 text-slate-600 dark:bg-slate-900 dark:text-slate-300');
+    if (message) status.textContent = message;
+    avatar.dataset.phase = nextPhase;
+    avatar.classList.toggle('animate-pulse', nextPhase === 'speaking');
+    avatar.classList.toggle('border-emerald-500', nextPhase === 'listening');
+    avatarWave.classList.toggle('hidden', nextPhase !== 'speaking');
+    avatarWave.classList.toggle('flex', nextPhase === 'speaking');
+    avatarState.textContent = nextPhase === 'speaking' ? 'Speaking…' :
+      nextPhase === 'listening' ? 'Listening…' :
+      nextPhase === 'processing' ? 'Evaluating your answer…' :
+      nextPhase === 'paused' ? 'Interview paused' :
+      nextPhase === 'error' ? 'Needs attention' : 'Ready to begin';
+  }
+
+  function speak(text) {
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
+      ttsUnavailable = true;
+      setPhase('error', 'This browser has no text-to-speech support. You can still use the typed-answer fallback, but the interviewer cannot speak here.');
+      return Promise.resolve(false);
+    }
+    return new Promise(resolve => {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'en-US';
+      utterance.rate = 0.96;
+      utterance.pitch = 1;
+      const voices = window.speechSynthesis.getVoices();
+      const preferredVoice = voices.find(voice => /^en(-|_)/i.test(voice.lang) && /natural|neural|enhanced/i.test(voice.name)) ||
+        voices.find(voice => /^en(-|_)/i.test(voice.lang));
+      if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.onend = () => resolve(true);
+      utterance.onerror = () => {
+        ttsUnavailable = true;
+        setPhase('error', 'Text-to-speech playback failed in this browser. Use the typed-answer fallback or try another browser.');
+        resolve(false);
+      };
+      setPhase('speaking', 'The AI interviewer is speaking. Your microphone remains available.');
+      window.speechSynthesis.speak(utterance);
+    });
+  }
+
+  function showTranscript() {
+    const content = typedMode && textAnswer.value.trim()
+      ? textAnswer.value.trim()
+      : (transcript + (interim ? (transcript ? ' ' : '') + interim : '')).trim();
+    transcriptPreview.textContent = content || (SpeechRecognition ? 'Listening for your answer…' : 'Speech recognition is unavailable. Type your answer below.');
+    submitButton.disabled = busy || !started || paused || (!content && !textAnswer.value.trim());
+  }
+
+  function startAnswerRecording() {
+    if (!consent.checked || !stream) return;
+    if (!window.MediaRecorder) {
+      status.textContent = 'This browser cannot record media. Your answer will continue without a saved video clip.';
+      return;
+    }
+    try {
+      if (recorder && recorder.state === 'paused') {
+        recorder.resume();
+        return;
+      }
+      if (recorder && recorder.state === 'recording') return;
+      chunks = [];
+      pendingBlob = null;
+      const options = {};
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) options.mimeType = 'video/webm;codecs=vp8,opus';
+      recorder = new MediaRecorder(stream, options);
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        pendingBlob = consent.checked && chunks.length ? new Blob(chunks, {type: recorder.mimeType || 'video/webm'}) : null;
+      };
+      recorder.start(250);
+    } catch (error) {
+      setPhase('error', 'Optional recording could not start: ' + error.message + '. You can continue without recording.');
+    }
+  }
+
+  function stopAnswerRecording() {
+    if (!recorder || recorder.state === 'inactive') return Promise.resolve(pendingBlob);
+    return new Promise(resolve => {
+      const activeRecorder = recorder;
+      activeRecorder.addEventListener('stop', () => resolve(pendingBlob), {once: true});
+      activeRecorder.stop();
+    });
+  }
+
+  function startRecognition() {
+    if (!listening || paused || !recognition) return;
+    try { recognition.start(); }
+    catch (error) {
+      if (error.name !== 'InvalidStateError') {
+        transcriptionHelp.textContent = 'Speech recognition stopped. Use the typed-answer fallback if it does not resume.';
+      }
+    }
+  }
+
+  function stopRecognitionAndWait() {
+    if (!recognition) return Promise.resolve();
+    return new Promise(resolve => {
+      let completed = false;
+      const previousOnEnd = recognition.onend;
+      const finish = () => {
+        if (completed) return;
+        completed = true;
+        window.clearTimeout(timeout);
+        recognition.onend = previousOnEnd;
+        resolve();
+      };
+      recognition.onend = event => {
+        if (previousOnEnd) previousOnEnd.call(recognition, event);
+        finish();
+      };
+      const timeout = window.setTimeout(finish, 1000);
+      try { recognition.stop(); }
+      catch (error) { finish(); }
+    });
+  }
+
+  function beginListening() {
+    if (!started || paused || busy) return;
+    listening = true;
+    setPhase('listening', SpeechRecognition
+      ? (ttsUnavailable ? 'Text-to-speech is unavailable: the question is displayed, not spoken. Type your answer or use speech recognition.' : 'Listening to your answer. The microphone stays active until you submit or pause.')
+      : 'Speech recognition is unavailable. Your camera and microphone remain enabled; type your answer instead.');
+    startButton.disabled = true;
+    pauseButton.disabled = false;
+    replayButton.disabled = false;
+    endButton.disabled = false;
+    startAnswerRecording();
+    startRecognition();
+    showTranscript();
+  }
+
+  function configureRecognition() {
+    if (!SpeechRecognition) {
+      typedMode = true;
+      textAnswer.classList.remove('hidden');
+      toggleTextAnswer.classList.add('hidden');
+      transcriptionHelp.textContent = 'This browser does not support speech recognition. AI questions are still spoken; type your answer to continue.';
+      return;
+    }
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    recognition.onresult = event => {
+      interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const words = event.results[i][0].transcript;
+        if (event.results[i].isFinal) transcript = (transcript + ' ' + words).trim();
+        else interim += words;
+      }
+      showTranscript();
+    };
+    recognition.onerror = event => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        listening = false;
+        textAnswer.classList.remove('hidden');
+        typedMode = true;
+        transcriptionHelp.textContent = 'Speech recognition permission was denied. Type your answer to continue; the interviewer voice and camera stay available.';
+      }
+      if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        status.textContent = 'Speech recognition issue (' + event.error + '). Use the typed-answer fallback if needed.';
+      }
+      showTranscript();
+    };
+    recognition.onend = () => {
+      if (listening && !paused && !busy) window.setTimeout(startRecognition, 250);
+    };
+  }
+
+  async function askCurrentQuestion(prefix) {
+    const spoken = [prefix, question].filter(Boolean).join(' ');
+    replayButton.disabled = true;
+    const audioPlayed = await speak(spoken);
+    if (!audioPlayed) {
+      typedMode = true;
+      textAnswer.classList.remove('hidden');
+      transcriptionHelp.textContent = 'Text-to-speech did not play. The question is shown above; type your answer or use speech recognition. No audio was played.';
+    }
+    if (!paused && started && !busy) beginListening();
+  }
+
+  startButton.addEventListener('click', async () => {
+    if (started) return;
+    startButton.disabled = true;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video: true, audio: true});
+      preview.srcObject = stream;
+      configureRecognition();
+      started = true;
+      document.querySelectorAll('#interview-settings input, #interview-settings select, #interview-settings button').forEach(control => { control.disabled = true; });
+      pauseButton.disabled = false;
+      replayButton.disabled = false;
+      endButton.disabled = false;
+      setPhase('speaking', 'Camera and microphone are ready. The interviewer is starting the interview.');
+      const greeting = `Hello, and welcome to your ${root.dataset.role} interview${root.dataset.company ? ' at ' + root.dataset.company : ''}. I am your AI interviewer. I will ask each question aloud, listen to your answers, and may ask follow-up questions based on what you share. Take your time.`;
+      await speak(greeting);
+      await askCurrentQuestion('Let us begin. Here is your first question.');
+    } catch (error) {
+      started = false;
+      startButton.disabled = false;
+      setPhase('error', 'Camera or microphone permission was denied or unavailable: ' + error.message + '. Allow access and start again.');
+    }
+  });
+
+  pauseButton.addEventListener('click', () => {
+    if (!started || busy) return;
+    if (!paused) {
+      paused = true;
+      const wasListening = listening;
+      listening = false;
+      if (recognition) recognition.stop();
+      if (recorder && recorder.state === 'recording') recorder.pause();
+      if (phase === 'speaking' && window.speechSynthesis.speaking) window.speechSynthesis.pause();
+      pauseButton.dataset.wasListening = wasListening ? 'true' : 'false';
+      pauseButton.textContent = 'Resume';
+      setPhase('paused', 'Interview paused. Your camera preview and device permissions remain active.');
+      submitButton.disabled = true;
+    } else {
+      paused = false;
+      pauseButton.textContent = 'Pause';
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+        setPhase('speaking', 'The AI interviewer is speaking.');
+      } else if (pauseButton.dataset.wasListening === 'true') {
+        beginListening();
+      } else {
+        askCurrentQuestion('');
+      }
+    }
+  });
+
+  replayButton.addEventListener('click', async () => {
+    if (!started || busy || paused) return;
+    const wasListening = listening;
+    listening = false;
+    await stopRecognitionAndWait();
+    if (recorder && recorder.state === 'recording') recorder.pause();
+    await speak('I will repeat the question. ' + question);
+    if (wasListening && !paused) {
+      if (recorder && recorder.state === 'paused') recorder.resume();
+      beginListening();
+    }
+  });
+
+  toggleTextAnswer.addEventListener('click', () => {
+    typedMode = !typedMode;
+    textAnswer.classList.toggle('hidden', !typedMode);
+    toggleTextAnswer.textContent = typedMode ? 'Hide typed-answer editor' : 'Use or edit a typed answer instead';
+    if (typedMode) textAnswer.value = transcript;
+  });
+  textAnswer.addEventListener('input', showTranscript);
+  consent.addEventListener('change', () => {
+    if (!listening) return;
+    if (consent.checked) {
+      startAnswerRecording();
+      status.textContent = 'Recording consent enabled. A private clip is being captured for this answer.';
+    } else {
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.stop();
+        pendingBlob = null;
+      }
+      status.textContent = 'Recording consent withdrawn. This answer will not be recorded.';
+    }
+  });
+
+  async function uploadPendingRecording(turnId) {
+    if (!consent.checked || !pendingBlob) return;
+    const extension = pendingBlob.type.indexOf('mp4') >= 0 ? 'mp4' : (pendingBlob.type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
+    const form = new FormData();
+    form.append('csrf_token', csrf);
+    form.append('consent', 'yes');
+    form.append('turn_id', turnId);
+    form.append('recording', pendingBlob, 'answer.' + extension);
+    const response = await fetch(root.dataset.uploadUrl, {method: 'POST', body: form});
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Recording upload failed.');
+  }
+
+  submitButton.addEventListener('click', async () => {
+    if (busy || !started || paused) return;
+    busy = true;
+    listening = false;
+    submitButton.disabled = true;
+    setPhase('processing', 'Finishing transcription and preparing your answer for evaluation.');
+    await stopRecognitionAndWait();
+    const answer = (typedMode && textAnswer.value.trim()) ? textAnswer.value.trim() : (transcript + ' ' + interim).trim();
+    if (!answer) {
+      busy = false;
+      setPhase('error', 'I did not receive an answer yet. Speak into the microphone or use the typed-answer fallback.');
+      showTranscript();
+      return;
+    }
+    setPhase('processing', 'Answer captured. Watsonx.ai is evaluating the transcript and preparing the next conversational turn.');
+    const turnId = pendingTurnId || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    }));
+    pendingTurnId = turnId;
+    try {
+      if (recorder && recorder.state !== 'inactive') await stopAnswerRecording();
+      await uploadPendingRecording(turnId);
+      const response = await fetch(root.dataset.turnUrl, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify({transcript: answer, turn_id: turnId})
+      });
+      const result = await response.json();
+      if (response.status === 410 && result.report_url) {
+        window.location.assign(result.report_url);
+        return;
+      }
+      if (!response.ok) throw new Error(result.error || 'Could not submit this answer.');
+      pendingBlob = null;
+      pendingTurnId = null;
+      busy = false;
+      transcript = '';
+      interim = '';
+      textAnswer.value = '';
+      transcriptPreview.textContent = 'Your spoken words will appear here.';
+      if (result.completed) {
+        questionElement.textContent = 'Interview complete';
+        questionNumber.textContent = String(result.total);
+        setPhase('speaking', 'Your interview is complete. Preparing your report.');
+        const spokenClosing = await speak(result.interviewer_response || 'Thank you for completing the interview. Your report is ready.');
+        window.setTimeout(() => { window.location.assign(result.report_url || root.dataset.reportUrl); }, spokenClosing ? 350 : 1000);
+        return;
+      }
+      question = result.next_question;
+      questionIndex = result.index;
+      questionElement.textContent = question;
+      questionNumber.textContent = String(questionIndex + 1);
+      document.getElementById('question-context').textContent = result.follow_up
+        ? 'The interviewer has a follow-up based on your previous answer.'
+        : 'Your answer was evaluated. The interviewer will now continue the conversation.';
+      await askCurrentQuestion(result.interviewer_response);
+    } catch (error) {
+      busy = false;
+      setPhase('error', error.message + ' Your answer remains available; retry submission or continue without recording.');
+      showTranscript();
+    }
+  });
+
+  endButton.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    listening = false;
+    if (recognition) recognition.stop();
+    if (recorder && recorder.state !== 'inactive') await stopAnswerRecording();
+    pendingBlob = null;
+    try {
+      const response = await fetch(root.dataset.turnUrl, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify({action: 'end'})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not end the interview.');
+      await speak('Thank you for taking the time to complete this interview. Your report is ready.');
+      window.location.assign(result.report_url);
+    } catch (error) {
+      busy = false;
+      setPhase('error', error.message);
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    if (recognition) recognition.stop();
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

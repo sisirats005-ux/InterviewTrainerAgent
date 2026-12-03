@@ -59,23 +59,6 @@ def parse_resume(pdf_path):
     Extracts structured fields (Name, Contact Info, categorized skills, education,
     experience, projects, certifications, achievements) from a PDF resume.
     """
-    # 0. Check parser cache using SHA-256 of the PDF file bytes
-    cache_path = None
-    try:
-        import hashlib
-        import json
-        with open(pdf_path, "rb") as f:
-            file_bytes = f.read()
-        file_hash = hashlib.sha256(file_bytes).hexdigest()
-        cache_dir = os.path.join("uploads", "cache")
-        os.makedirs(cache_dir, exist_ok=True)
-        cache_path = os.path.join(cache_dir, f"resume_{file_hash}.json")
-        if os.path.exists(cache_path):
-            with open(cache_path, "r", encoding="utf-8") as cache_f:
-                return json.load(cache_f)
-    except Exception as e:
-        print(f"Error checking resume cache: {e}")
-
     raw_text = extract_text(pdf_path)
     if not raw_text:
         return get_empty_candidate_profile()
@@ -236,13 +219,6 @@ def parse_resume(pdf_path):
         "raw_text": raw_text
     }
     
-    if cache_path:
-        try:
-            with open(cache_path, "w", encoding="utf-8") as cache_f:
-                json.dump(profile, cache_f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"Error saving resume cache: {e}")
-            
     return profile
 
 def get_empty_candidate_profile():

@@ -1,230 +1,85 @@
-# AI Interview Coach Agent
+# Interview Trainer Agent
 
-AI Interview Coach Agent is an intelligent interview preparation platform developed as part of the **IBM SkillsBuild** and **Edunet Foundation University Engagement Program**. The application leverages **IBM watsonx.ai**, **IBM Granite Foundation Models**, **Retrieval-Augmented Generation (RAG)**, and **FAISS Vector Database** to provide ATS resume analysis, career matching, AI-powered mock interviews, interview performance evaluation, and personalized learning recommendations.
+An interview-preparation platform built on the existing Flask application. It combines resume parsing, ATS and skill-gap analysis, interview practice, aptitude assessments, hybrid vector/graph retrieval, analytics, and report generation. IBM watsonx.ai/Granite remains optional for features that call the hosted model; local deterministic fallbacks are provided where implemented.
 
----
+## Existing and updated features
 
+- Resume parsing, ATS scoring, job-description matching, readiness and skill-gap analysis, interview question generation, mock and behavioural practice, learning plans, analytics, and PDF/JSON reports.
+- **Career & Resume Analysis:** one workspace combines resume upload, ATS scoring, job-description matching, keyword coverage, skill-gap analysis, and improvement suggestions. IBM Granite 4 is used for match analysis when configured; a resume/JD-derived local analysis remains available otherwise.
+- **Aptitude Lab:** 113 original multiple-choice questions across every topic in the existing quantitative aptitude, logical reasoning, verbal ability, and data interpretation taxonomy. Includes explanations, configurable test size/duration/negative marking, review results, and per-account attempt history.
+- **Real-time video voice interviewer:** clicking AI Interview Coach opens the room directly. The browser speaks a greeting, nine resume/role-aware question areas (introduction, education, experience/internships, HR, technical, projects, STAR behaviour, situational judgement, and closing), answer acknowledgements, relevant follow-ups, and the closing using speech synthesis. Spoken answers use browser speech recognition and are evaluated through IBM Granite 4 when configured. The camera/microphone stream remains active throughout the single-page session; pause, resume, replay, and end controls are available. Typed answers remain an accessibility fallback. Recording is separately consented and stores a private clip per answer; transcripts, question-wise feedback, STAR feedback, and clips appear in the report and can be deleted. Evaluation is transcript-based and does not infer emotion, personality, or facial confidence.
+- **Streamlined navigation:** the sidebar exposes AI Interview Coach, Career & Resume Analysis, and Aptitude Lab; existing GraphRAG, analytics, learning-plan, STAR, and authentication routes remain available to preserve backend functionality.
+- **GraphRAG:** fingerprint-based knowledge-base refresh, automatic entity/relation extraction from TXT/Markdown/PDF/DOCX sources, local graph persistence and multi-hop retrieval, and optional idempotent synchronization/querying against Neo4j. If Neo4j is unavailable, retrieval falls back to the local graph. Vector retrieval uses a persisted TF-IDF/FAISS index and does not download transformer models.
+- **Accounts and privacy:** registration/sign-in/sign-out, Werkzeug password hashing, signed secure-configurable sessions, CSRF tokens on unsafe requests, owner-scoped SQL queries, per-user private session/upload paths, and user-scoped analytics. Existing legacy records without an owner are not exposed to newly registered accounts.
 
+## Requirements and local setup
 
-**Model**
-
-IBM Granite 4 H Small
-
-
-
----
-
-## Project Overview
-
-The platform assists students and job seekers in preparing for technical interviews by analyzing resumes, comparing them with job descriptions, identifying missing skills, conducting AI-powered mock interviews, and generating detailed feedback reports.
-
-The application integrates IBM Granite Foundation Models through IBM watsonx.ai to generate personalized interview questions, evaluate responses, and recommend improvement strategies.
-
----
-
-## Features
-
-| Module | Description |
-|---------|-------------|
-| Resume Parser | Extracts candidate information from resumes |
-| ATS Analysis | Calculates ATS score and identifies missing keywords |
-| Career Match | Matches resumes with job descriptions |
-| Skill Gap Analysis | Identifies missing technical skills |
-| AI Mock Interview | Conducts company-specific mock interviews |
-| Performance Evaluation | Evaluates interview answers using IBM Granite |
-| Learning Roadmap | Generates personalized learning recommendations |
-| Analytics Dashboard | Displays interview statistics and visual reports |
-| PDF Report | Generates downloadable interview reports |
-| Knowledge Base | Uses RAG with FAISS for contextual responses |
-
----
-
-## Technology Stack
-
-| Category | Technologies |
-|----------|--------------|
-| Artificial Intelligence | IBM watsonx.ai, IBM Granite 4 H Small |
-| Backend | Flask, Python |
-| Frontend | HTML, CSS, JavaScript |
-| Vector Database | FAISS |
-| AI Technique | Retrieval-Augmented Generation (RAG) |
-| Visualization | Matplotlib |
-| PDF Generation | PyMuPDF |
-
----
-
-## System Architecture
-
-```text
-                 User
-                   │
-                   ▼
-         Flask Web Application
-                   │
-         Resume Processing Layer
-                   │
-      ┌────────────┴────────────┐
-      │                         │
-      ▼                         ▼
- Resume Parser           Knowledge Base
-      │                         │
-      └────────────┬────────────┘
-                   ▼
-          FAISS Vector Database
-                   │
-                   ▼
-      IBM watsonx.ai (Granite Model)
-                   │
-      ┌────────────┼────────────┐
-      ▼            ▼            ▼
- ATS Analysis  Mock Interview  Career Match
-      │            │            │
-      └────────────┼────────────┘
-                   ▼
-       Dashboard & PDF Report
-```
-
----
-
-## Application Workflow
-
-```text
-Upload Resume
-      │
-      ▼
-Resume Parsing
-      │
-      ▼
-ATS Analysis
-      │
-      ▼
-Career Match Analysis
-      │
-      ▼
-Skill Gap Analysis
-      │
-      ▼
-Mock Interview
-      │
-      ▼
-Performance Evaluation
-      │
-      ▼
-Learning Roadmap
-      │
-      ▼
-PDF Report Generation
-```
-
----
-
-## Project Structure
-
-```text
-InterviewTrainerAgent/
-│
-├── app.py
-├── granite.py
-├── interview.py
-├── rag.py
-├── analytics.py
-├── ats_analyzer.py
-├── skill_gap.py
-├── readiness_score.py
-├── resume_parser.py
-├── pdf_generator.py
-├── requirements.txt
-├── Dockerfile
-├── app.json
-├── README.md
-│
-├── knowledge_base/
-├── screenshots/
-├── static/
-├── templates/
-├── uploads/
-└── vector_db/
-```
-
----
-
-## Installation
-
-Clone the repository.
+Python 3.11 is the deployment target. Install the pinned direct dependencies from `requirements.txt` in a virtual environment. PyTorch, sentence-transformers, LangChain, OpenCV, and unrelated packages are intentionally not installed by this version.
 
 ```bash
-git clone https://github.com/sisirats005-ux/InterviewTrainerAgent.git
-
-cd InterviewTrainerAgent
+python3 -m venv .venv
+source .venv/bin/activate       # Windows: .venv\\Scripts\\activate
+pip install --no-cache-dir -r requirements.txt
+cp .env.example .env
 ```
 
-Create a virtual environment.
+Set a high-entropy `FLASK_SECRET_KEY` before startup. Use `WATSONX_APIKEY`, `WATSONX_PROJECT_ID`, and `WATSONX_URL` for hosted interviewer evaluation and conversational follow-ups; without them, the existing explicit local evaluation fallback is used. A local SQLite database is used if `DATABASE_URL` is unset. Optional Neo4j synchronization uses `NEO4J_URI`, `NEO4J_USERNAME`, and `NEO4J_PASSWORD`; it is attempted automatically unless `GRAPH_BACKEND=local`. Optional private R2/S3-compatible recording storage uses `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and `R2_REGION`. Do not commit `.env` or credentials.
 
-```bash
-python -m venv .venv
-```
+The voice interview uses the browser's speech synthesis and speech recognition APIs, plus `getUserMedia`/`MediaRecorder` for the camera and consented clips. Use a current browser with camera/microphone permission; non-local deployments must use HTTPS. Speech recognition support varies by browser. If unavailable, the interviewer still uses speech synthesis where supported and offers typed answers; if text-to-speech itself is unavailable, the page explicitly reports that no audio played rather than implying otherwise.
 
-Windows
-
-```bash
-.venv\Scripts\activate
-```
-
-Linux/macOS
-
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies.
-
-```bash
-pip install -r requirements.txt
-```
-
-Create a `.env` file.
-
-```env
-WATSONX_APIKEY=your_api_key
-WATSONX_PROJECT_ID=your_project_id
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-FLASK_SECRET_KEY=your_secret_key
-```
-
-Run the application.
+Run the existing Flask app with:
 
 ```bash
 python app.py
 ```
 
----
+For local HTTP development, `SESSION_COOKIE_SECURE=false` may be set explicitly. Use HTTPS and secure cookies outside local development. Persistent paths can be set with `DATA_DIR`, `UPLOAD_DIR`, `VECTOR_DB_DIR`, and `GRAPH_PATH`. The app refuses to start without `FLASK_SECRET_KEY`.
 
-## Deployment
+## Render deployment
 
-The application is containerized using Docker and deployed on **Google Cloud Run**.
+`render.yaml` provisions the existing Flask/Gunicorn service with a managed PostgreSQL database and a persistent `/var/data` disk for uploads, the FAISS index, and graph JSON. The service binds to Render's dynamic `$PORT`; the Dockerfile also uses the runtime port. Set watsonx.ai, Neo4j, and R2 secrets in Render's environment settings if those optional integrations are required. Neo4j sync is attempted when credentials are present; otherwise the local graph remains active. The local recording fallback is on the persistent disk; use a private object-storage bucket when recordings must survive disk/service replacement or need independent lifecycle controls.
 
-Required environment variables:
+Do not deploy with SQLite for multi-instance production. Review the Render plan, persistent disk cost/availability, database plan, upload limits, retention policy, and secrets before deploying. This repository has not been connected to or live-tested against an operator's Render, PostgreSQL, Neo4j, watsonx.ai, or R2 account.
 
-- WATSONX_APIKEY
-- WATSONX_PROJECT_ID
-- WATSONX_URL
-- FLASK_SECRET_KEY
+## Storage and deletion
 
----
+Aptitude and video-interview metadata/reports are persisted through SQLAlchemy. Local resume/session/recording files are below the configured upload root and separated by user; the recording route checks ownership before playback/deletion and restricts accepted media formats and sizes. When the R2/S3 adapter is configured, recording bytes use that private bucket. Deleting a video interview removes its database record from active history and attempts to delete its associated recording. Configure hosting and bucket retention/lifecycle rules to match your privacy requirements.
 
-## Future Enhancements
+## Tests
 
-- Voice-based interview mode
-- Webcam-based interview analysis
-- Coding interview assessment
-- Multi-language interview support
-- Mobile application
+A deterministic test suite covers the existing resume parser, vector retrieval, scoring and protected routes, plus registration/login, CSRF rejection, account isolation, aptitude submission/history, saved multi-answer video reports, recording upload/play/delete, the voice-interview turn/follow-up/report flow, GraphRAG extraction/freshness, and local retrieval. It uses isolated SQLite and filesystem paths and does not require live external credentials. Browser hardware, speech recognition/synthesis, and live watsonx.ai behavior require an interactive browser and configured operator credentials; the watsonx.ai connectivity test is skipped unless credentials are configured.
 
----
+```bash
+TESTROOT=$(mktemp -d /tmp/interviewtrainer-test.XXXXXX)
+FLASK_SECRET_KEY='local-test-secret-change-me-123456789' \
+DATABASE_URL="sqlite:///$TESTROOT/test.db" \
+DATA_DIR="$TESTROOT/data" UPLOAD_DIR="$TESTROOT/data/uploads" \
+VECTOR_DB_DIR="$TESTROOT/vector_db" GRAPH_PATH="$TESTROOT/vector_db/knowledge_graph.json" \
+SESSION_COOKIE_SECURE=false GRAPH_BACKEND=local \
+.venv/bin/python -m unittest -v run_tests test_e2e
+```
+
+The live IBM, PostgreSQL, Neo4j, Render, and R2 connections require real operator credentials/services and are not covered by the deterministic local test suite.
+
+## Project structure
+
+```text
+app.py                 Flask routes, authentication, CSRF and session handling
+aptitude.py            Original aptitude question bank and scoring
+storage.py             SQLAlchemy users, aptitude and video-interview records
+analytics.py           User-scoped analytics
+rag.py                 Local TF-IDF/FAISS retrieval
+ graph_rag.py           Entity/relation extraction, local graph and optional Neo4j
+object_storage.py       Optional private S3/R2 recording adapter
+requirements.txt       Pinned direct Python dependencies
+render.yaml            Render PostgreSQL and persistent-disk blueprint
+Dockerfile, Procfile   Container/process entrypoints
+test_e2e.py            Deterministic security and feature integration tests
+run_tests.py           Existing application regression tests
+knowledge_base/        Source documents indexed by RAG and GraphRAG
+templates/, static/    Existing Flask UI
+```
 
 ## License
 
 This project is licensed under the MIT License.
-
----
-

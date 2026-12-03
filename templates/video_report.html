@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Video Interview Report{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-4xl space-y-8">
+  <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5 dark:border-slate-900">
+    <div><span class="text-xs font-bold uppercase tracking-wider text-rose-500">Interview report</span><h1 class="mt-2 font-heading text-3xl font-extrabold text-slate-900 dark:text-white">Video interview results</h1><p class="mt-2 text-sm text-slate-500">{{ report.setup.role }} · {{ report.setup.company }} · {{ report.setup.difficulty }}</p></div>
+    <div class="text-right"><span class="text-xs font-bold uppercase text-slate-400">Overall</span><p class="text-4xl font-extrabold text-emerald-600">{{ report.overall }}/100</p></div>
+  </div>
+
+  <section class="grid gap-3 sm:grid-cols-3">
+    {% for label, score in [('Answer quality', report.answer_quality), ('Technical accuracy', report.technical_accuracy), ('Communication', report.communication)] %}
+    <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950"><p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ label }}</p><p class="mt-2 text-3xl font-extrabold text-slate-900 dark:text-white">{{ score }}/100</p></div>
+    {% endfor %}
+  </section>
+
+  {% if report.strengths or report.improvements %}
+  <section class="grid gap-4 sm:grid-cols-2">
+    <div class="rounded-xl border border-emerald-100 bg-emerald-50 p-5 dark:border-emerald-900/30 dark:bg-emerald-950/20"><h2 class="font-bold text-emerald-900 dark:text-emerald-200">Strengths</h2>{% if report.strengths %}<ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-emerald-900 dark:text-emerald-100">{% for item in report.strengths %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p class="mt-2 text-sm text-slate-500">No strengths were recorded.</p>{% endif %}</div>
+    <div class="rounded-xl border border-amber-100 bg-amber-50 p-5 dark:border-amber-900/30 dark:bg-amber-950/20"><h2 class="font-bold text-amber-900 dark:text-amber-200">Weaknesses and suggestions</h2>{% if report.improvements %}<ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900 dark:text-amber-100">{% for item in report.improvements %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p class="mt-2 text-sm text-slate-500">No improvement areas were recorded.</p>{% endif %}</div>
+  </section>
+  {% endif %}
+
+  {% if report.recording_path or report.answer_recordings %}
+  <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-950">
+    <h2 class="font-bold">Private recordings</h2>
+    {% if report.recording_path %}<video controls preload="metadata" class="w-full rounded-lg" src="{{ url_for('play_video_recording', video_id=report.video_id) }}"></video>{% endif %}
+    {% if report.answer_recordings %}<p class="text-sm text-slate-500">Each answer's separately recorded clip appears with that answer below.</p>{% endif %}
+    <form method="post" action="{{ url_for('delete_video_recording') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="video_id" value="{{ report.video_id }}"><button class="rounded-lg border border-amber-200 px-3 py-2 text-xs font-bold text-amber-700">Delete all recordings</button></form>
+  </section>
+  {% endif %}
+
+  {% if report.history %}
+    {% for item in report.history %}
+    <article class="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+      <div class="flex justify-between gap-4"><h2 class="font-bold text-slate-900 dark:text-white">Question {{ loop.index }}: {{ item.question }}</h2><span class="font-bold text-emerald-600">{{ item.evaluation.overall }}/100</span></div>
+      <div class="rounded-lg bg-slate-50 p-4 text-sm leading-relaxed text-slate-600 dark:bg-slate-900 dark:text-slate-300"><p class="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Answer transcript</p>{{ item.answer }}</div>
+      {% if item.recording_path and item.turn_id %}
+      <div class="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800"><p class="text-xs font-bold text-slate-500">Video for this answer</p><video controls preload="metadata" class="w-full rounded-lg" src="{{ url_for('play_video_answer_recording', video_id=report.video_id, turn_id=item.turn_id) }}"></video></div>
+      {% endif %}
+      <div class="grid gap-3 sm:grid-cols-5">{% for key in ['relevance','technical_correctness','communication_clarity','structure','examples'] %}<div><p class="text-[11px] font-bold uppercase text-slate-400">{{ key|replace('_',' ') }}</p><p class="text-lg font-extrabold text-slate-800 dark:text-white">{{ item.evaluation.get(key, '—') }}</p></div>{% endfor %}</div>
+      {% if item.evaluation.get('star_evaluation') %}
+      {% set star = item.evaluation.star_evaluation %}
+      <div class="space-y-3 rounded-lg border border-violet-100 bg-violet-50/50 p-4 dark:border-violet-900/30 dark:bg-violet-950/10">
+        <div class="flex items-center justify-between"><h3 class="font-bold text-violet-900 dark:text-violet-200">STAR Evaluation</h3><span class="font-extrabold text-violet-700 dark:text-violet-300">{{ star.star_score }}/100</span></div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">{% for key in ['situation_score','task_score','action_score','result_score'] %}<div><p class="text-[10px] font-bold uppercase text-violet-500">{{ key|replace('_score','') }}</p><p class="text-lg font-bold text-slate-800 dark:text-white">{{ star.get(key, 0) }}/25</p></div>{% endfor %}</div>
+        {% if star.missing_components %}<p class="text-xs text-violet-900 dark:text-violet-200">Develop: {{ star.missing_components|join(', ') }}</p>{% endif %}
+        <p class="text-xs text-slate-500">STAR rubric: {{ star.evaluation_mode|default('transcript-based') }}</p>
+      </div>
+      {% endif %}
+      <p class="text-sm text-slate-600 dark:text-slate-300"><strong>Strengths:</strong> {{ item.evaluation.strengths|join(' ') }}</p>
+      <p class="text-sm text-slate-600 dark:text-slate-300"><strong>Suggestions:</strong> {{ item.evaluation.improvements|join(' ') }}</p>
+      <div class="rounded-lg border border-indigo-100 bg-indigo-50/50 p-4 text-sm text-indigo-900 dark:border-indigo-900/20 dark:bg-indigo-950/10 dark:text-indigo-200"><strong>Suggested answer:</strong> {{ item.evaluation.suggested_answer }}</div>
+      <p class="text-xs text-slate-400">Evaluation mode: {{ item.evaluation.evaluation_mode }}. {{ item.evaluation.confidence_note }}</p>
+    </article>
+    {% endfor %}
+  {% else %}
+    <p class="rounded-xl border border-dashed p-8 text-sm text-slate-500">No answers were submitted before this interview ended.</p>
+  {% endif %}
+
+  <div class="flex flex-wrap gap-3"><a href="{{ url_for('video_interview') }}" class="rounded-lg bg-rose-600 px-4 py-2.5 text-sm font-bold text-white">New interview</a><a href="{{ url_for('video_history') }}" class="rounded-lg border px-4 py-2.5 text-sm font-bold">Interview history</a></div>
+</div>
+{% endblock %}

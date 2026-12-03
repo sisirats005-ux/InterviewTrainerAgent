@@ -5,7 +5,10 @@ import logging
 import hashlib
 from typing import Any
 from rag import retrieve_context
+from graph_rag import hybrid_retrieve
 from granite import generate_response
+from ats_analyzer import ROLE_KEYWORDS
+from skill_gap import LEARNING_RESOURCES, ROLE_SKILL_SETS
 
 # Configure Logging
 logging.basicConfig(
@@ -259,14 +262,16 @@ def generate_interview_prep(candidate_data, job_role, experience_level, company=
     # Retrieve contexts from RAG (Optimized: retrieve k=2/1/1 instead of 3/2/2 to reduce tokens by 45%)
     t_rag_start = time.time()
     tech_query = f"{job_role} {experience_level} technical concepts: {skills_query}"
-    tech_docs = retrieve_context(tech_query, k=2)
-    tech_context = "\n\n".join([doc.page_content for doc in tech_docs])
+    tech_hybrid = hybrid_retrieve(tech_query, vector_k=2, hops=2)
+    tech_context = "\n\n".join([item["text"] for item in tech_hybrid["vector"]])
+    graph_context = "\n".join(tech_hybrid.get("graph_context", []))
     
-    hr_docs = retrieve_context(f"HR interview question at {company} fit culture", k=1)
-    hr_context = "\n\n".join([doc.page_content for doc in hr_docs])
+    hr_hybrid = hybrid_retrieve(f"HR interview question at {company} fit culture", vector_k=1, hops=1)
+    hr_context = "\n\n".join([item["text"] for item in hr_hybrid["vector"]])
     
-    behavioral_docs = retrieve_context(f"Behavioral interview STAR method conflict leadership at {company}", k=1)
-    behavioral_context = "\n\n".join([doc.page_content for doc in behavioral_docs])
+    behavioral_hybrid = hybrid_retrieve(f"Behavioral interview STAR method conflict leadership at {company}", vector_k=1, hops=1)
+    behavioral_context = "\n\n".join([item["text"] for item in behavioral_hybrid["vector"]])
+    source_references = sorted(set(tech_hybrid.get("sources", [])) | set(hr_hybrid.get("sources", [])) | set(behavioral_hybrid.get("sources", [])))
     rag_time = time.time() - t_rag_start
 
     # Formulate Prompt
@@ -291,11 +296,17 @@ Target Experience Level: {experience_level}
 [TECHNICAL SOURCE DATA]
 {tech_context}
 
+[GRAPH RELATIONSHIPS]
+{graph_context}
+
 [HR SOURCE DATA]
 {hr_context}
 
 [BEHAVIORAL SOURCE DATA]
 {behavioral_context}
+
+[SOURCE REFERENCES]
+{", ".join(source_references)}
 
 --- EVALUATION BASELINE ---
 The baseline calculated match score for this profile is {baseline_score}/100.
@@ -498,6 +509,7 @@ def generate_jd_match(resume_text, jd_text):
     cache_key = f"match_{resume_text_trunc}_{jd_text_trunc}"
     cached_match = get_cache(cache_key)
     if cached_match:
+        cached_match.setdefault("evaluation_mode", "cached match result")
         return cached_match
         
     prompt = f"""You are an AI Talent Acquisition Assistant.
@@ -549,24 +561,64 @@ JSON Response:"""
             clean = clean.strip()
             
             result = json.loads(clean)
+            result["evaluation_mode"] = "IBM Granite 4"
             set_cache(cache_key, result)
             return result
         except Exception as e:
             logging.warning(f"JD Match attempt {attempt} failed: {e}")
             if attempt == retries:
+                resume_lower = resume_text_trunc.lower()
+                jd_lower = jd_text_trunc.lower()
+                known_skills = {
+                    skill for profile in ROLE_SKILL_SETS.values()
+                    for skill in profile["required"] + profile["recommended"]
+                }
+                known_skills.update(skill for keywords in ROLE_KEYWORDS.values() for skill in keywords)
+                required = sorted(
+                    (skill for skill in known_skills if skill.lower() in jd_lower),
+                    key=str.lower,
+                )
+                matched = [skill for skill in required if skill.lower() in resume_lower]
+                missing = [skill for skill in required if skill not in matched]
+                if required:
+                    match_percentage = round(len(matched) / len(required) * 100)
+                else:
+                    stop_words = {
+                        "the", "and", "for", "with", "you", "our", "are", "will", "have",
+                        "this", "that", "from", "your", "who", "what", "about", "years",
+                        "work", "role", "team", "using", "their", "they", "into", "including",
+                    }
+                    terms = {
+                        word for word in re.findall(r"[a-z][a-z0-9+#.-]{2,}", jd_lower)
+                        if word not in stop_words
+                    }
+                    match_percentage = round(
+                        len(terms.intersection(re.findall(r"[a-z][a-z0-9+#.-]{2,}", resume_lower)))
+                        / max(len(terms), 1) * 100
+                    )
+                suggestions = []
+                if missing:
+                    suggestions.append(
+                        "If supported by your experience, add clear evidence for: "
+                        + ", ".join(missing[:6]) + "."
+                    )
+                if not re.search(r"\b\d+(?:\.\d+)?%|\b\d+(?:\.\d+)?\s*(?:ms|seconds|users|requests)\b", resume_lower):
+                    suggestions.append("Add measurable outcomes to relevant experience or project bullets where you can substantiate them.")
+                if not suggestions:
+                    suggestions.append("Keep the resume focused on the requirements in this job description and make relevant evidence easy to find.")
+                roadmap = [
+                    f"Build or document a practical example demonstrating {skill}."
+                    for skill in missing[:6]
+                ]
+                if not roadmap:
+                    roadmap.append("Practice explaining one relevant project and the outcomes you achieved.")
                 fallback = {
-                    "match_percentage": 70,
-                    "missing_skills": ["Docker", "AWS Services", "API Testing"],
-                    "required_technologies": ["Python", "SQL", "Flask"],
-                    "improvement_suggestions": [
-                        "Include metrics like 'improved speed by X%' in your experience descriptions.",
-                        "Add details regarding API design, unit testing frameworks, and databases."
-                    ],
-                    "learning_roadmap": [
-                        "Stage 1: Practice writing mock SQL queries (Window functions and subqueries).",
-                        "Stage 2: Containerize your Flask applications using Docker.",
-                        "Stage 3: Learn basic CI/CD pipeline structures using GitHub Actions."
-                    ]
+                    "match_percentage": match_percentage,
+                    "missing_skills": missing,
+                    "required_technologies": required,
+                    "improvement_suggestions": suggestions,
+                    "learning_roadmap": roadmap,
+                    "evaluation_mode": "local deterministic analysis",
                 }
                 set_cache(cache_key, fallback)
                 return fallback
@@ -713,6 +765,7 @@ def evaluate_star_answer(question: str, user_answer: str, job_role: str, company
     cache_key = f"star_{question[:80]}_{user_answer_trunc[:80]}_{job_role}_{company}"
     cached = get_cache(cache_key)
     if cached:
+        cached.setdefault("evaluation_mode", "cached STAR result")
         return cached
 
     prompt = f"""You are an expert interview coach specialising in behavioural assessment.
@@ -757,6 +810,7 @@ JSON Response:"""
             if clean.endswith("```"):
                 clean = clean[:-3]
             result = json.loads(clean.strip())
+            result["evaluation_mode"] = "IBM Granite 4"
             set_cache(cache_key, result)
             return result
         except Exception as e:
@@ -780,6 +834,7 @@ JSON Response:"""
                         "I specifically took the following steps: ... (Action). "
                         "As a result, we achieved X% improvement / delivered on time / resolved the issue. (Result)'"
                     ),
+                    "evaluation_mode": "local fallback",
                 }
                 set_cache(cache_key, fallback)
                 return fallback

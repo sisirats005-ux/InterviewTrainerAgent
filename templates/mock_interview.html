@@ -115,7 +115,7 @@
     <div class="pt-4">
         {% if not evaluation %}
         <!-- Text entry form with Voice Mode -->
-        <form id="mock-form" action="{{ url_for('mock_submit') }}" method="POST" class="space-y-4">
+        <form id="mock-form" action="{{ url_for('mock_submit') }}" method="POST" class="space-y-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="space-y-2">
                 <div class="flex items-center justify-between mb-1.5">
                     <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Your Response</label>
@@ -144,7 +144,7 @@
         </form>
         {% else %}
         <!-- Proceed form -->
-        <form action="{{ url_for('mock_next') }}" method="POST">
+        <form action="{{ url_for('mock_next') }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-3 text-base font-bold text-white shadow-sm hover:bg-slate-850 dark:bg-emerald-500 dark:hover:bg-emerald-600 transition-all">
                 {% if index == total %}
                     <span>Complete Simulation</span>
